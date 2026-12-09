@@ -46,6 +46,9 @@ AUTO_LEVEL_TITLES: Final[dict[AutoLevel, str]] = {
     AutoLevel.HIGH: "High",
 }
 
+#: tool_type of a patch to the working directory's files (``apply_patch``).
+FILE_EDIT_TOOL_TYPE: Final[str] = "file_edit"
+
 # tool_type values that still need confirmation at this level (High: none).
 # Mutation-capable agent tools ask at Med+ — including synthetic_test (spawns a
 # mutation-classified subprocess), slash/CLI, Sentry issue-fix (edits the
@@ -55,6 +58,7 @@ AUTO_LEVEL_TITLES: Final[dict[AutoLevel, str]] = {
 _MUTATING_AGENT_TOOL_TYPES: Final[frozenset[str]] = frozenset(
     {
         "shell",
+        FILE_EDIT_TOOL_TYPE,
         "code_agent",
         "slash",
         "cli_command",
@@ -78,6 +82,12 @@ AUTO_LEVEL_ASK_TOOL_TYPES: Final[dict[AutoLevel, frozenset[str] | None]] = {
 # hook reads this set. Generated code can be steered by untrusted log or alert
 # content, so it never runs without the user seeing it first.
 ASK_AT_EVERY_AUTO_LEVEL_TOOL_NAMES: Final[frozenset[str]] = frozenset({"execute_python_code"})
+
+# Side-effect levels a registered tool asks about while ``/auto`` is below High.
+# These tools act on a system outside the machine (send a message, file a
+# ticket, call a tool on a connected MCP server) and never confirm on their own,
+# so without this the lower levels would not ask before them. High asks nothing.
+ASK_BELOW_HIGH_SIDE_EFFECT_LEVELS: Final[frozenset[str]] = frozenset({"external"})
 
 # The user may allow one of those tools for the rest of the session, but a call
 # that sets one of these arguments still asks: network access lets generated
@@ -111,12 +121,14 @@ def format_auto_status_bar(level: AutoLevel) -> str:
 
 __all__ = [
     "ASK_AT_EVERY_AUTO_LEVEL_TOOL_NAMES",
+    "ASK_BELOW_HIGH_SIDE_EFFECT_LEVELS",
     "AUTO_LEVEL_ASK_TOOL_TYPES",
     "AUTO_LEVEL_BAR_CAPTIONS",
     "AUTO_LEVEL_CAPTIONS",
     "AUTO_LEVEL_TITLES",
     "AutoLevel",
     "DEFAULT_AUTO_LEVEL",
+    "FILE_EDIT_TOOL_TYPE",
     "SESSION_APPROVAL_EXCLUDED_ARGUMENTS",
     "format_auto_status_bar",
     "format_auto_status_plain",

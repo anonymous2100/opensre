@@ -307,6 +307,10 @@ RULES: tuple[PathRule, ...] = (
         ),
     ),
     PathRule(
+        "integrations/neon/",
+        ("tests/integrations/neon/",),
+    ),
+    PathRule(
         "integrations/supabase/",
         ("tests/integrations/test_supabase.py",),
     ),
@@ -558,6 +562,10 @@ RULES: tuple[PathRule, ...] = (
     PathRule("integrations/", ("tests/integrations/",)),
     PathRule("surfaces/cli/", ("tests/cli/",)),
     PathRule("surfaces/interactive_shell/", ("tests/interactive_shell/",)),
+    PathRule(
+        "gateway/core/process/boot.py",
+        ("gateway/tests/", "tests/infrastructure/process/"),
+    ),
     PathRule("gateway/", ("gateway/tests/",)),
     PathRule("tools/", ("tests/tools/",)),
     PathRule(
@@ -592,7 +600,10 @@ RULES: tuple[PathRule, ...] = (
         ),
     ),
     PathRule("config/", ("tests/config/",)),
-    PathRule("bootstrap/", ("tests/bootstrap/",)),
+    PathRule(
+        "surfaces/shared/process_boot.py",
+        ("tests/surfaces/", "tests/infrastructure/process/"),
+    ),
     PathRule(
         "surfaces/shared/account_credits.py",
         ("tests/shared/test_account_credits.py",),
@@ -616,7 +627,6 @@ RULES: tuple[PathRule, ...] = (
     PathRule(".pre-commit-config.yaml", ("tests/github_ci/",)),
     PathRule("mypy.ini", ("tests/github_ci/",)),
     PathRule(".importlinter", ("tests/shared/", "tests/github_ci/")),
-    PathRule(".importlinter.strict", ("tests/shared/", "tests/github_ci/")),
     PathRule(".gitignore", ("tests/github_ci/",)),
 )
 

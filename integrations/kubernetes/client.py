@@ -13,17 +13,21 @@ Supports two auth paths:
 
 from __future__ import annotations
 
+import json
 import logging
-from typing import Any
+from http import HTTPStatus
+from typing import Any, cast
 
 import yaml
 from kubernetes import client as k8s_client
 from kubernetes import config as k8s_config
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config.config_exception import ConfigException
+from urllib3 import HTTPResponse
 
 from infrastructure.observability.errors.service import capture_service_error
 from integrations.config_models import KubernetesIntegrationConfig
+from integrations.kubernetes.events import event_first_seen, event_last_seen, newest_first
 from integrations.kubernetes.resources import RESOURCE_DISPATCH
 from integrations.probes import ProbeResult
 
@@ -31,6 +35,21 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_TAIL_LINES = 100
 _DEFAULT_LIMIT = 50
+# Events are read up to this many per call, ordered newest first, then cut to
+# the caller's limit; the API itself returns them in storage order.
+_EVENT_READ_CAP = 1000
+# The pod-log endpoint's message when a container has no terminated instance.
+_NO_PREVIOUS_CONTAINER = "previous terminated container"
+
+
+def _api_error_message(exc: ApiException) -> str:
+    """The ``message`` of the Status object in *exc*'s body, or ``""``."""
+    try:
+        status = json.loads(exc.body or "")
+    except (TypeError, ValueError):
+        return ""
+    message = status.get("message") if isinstance(status, dict) else None
+    return message.strip() if isinstance(message, str) else ""
 
 
 # Resource types that carry env vars and require value redaction before returning to the LLM.
@@ -88,6 +107,12 @@ def _redact_env_values(resource_dict: dict[str, Any]) -> None:
     template_spec = ((spec.get("template") or {}).get("spec")) or {}
     if template_spec:
         _strip_env(template_spec)
+
+
+def _require_metadata(meta: k8s_client.V1ObjectMeta | None) -> k8s_client.V1ObjectMeta:
+    if meta is None:
+        raise ValueError("Kubernetes resource response is missing metadata")
+    return meta
 
 
 class KubernetesClient:
@@ -208,8 +233,10 @@ class KubernetesClient:
             pod_list = core_v1.list_namespaced_pod(namespace=namespace, **kwargs)
             pods = []
             for pod in pod_list.items or []:
-                meta = pod.metadata
+                meta = _require_metadata(pod.metadata)
                 status = pod.status
+                if status is None:
+                    raise ValueError("Pod response is missing status")
                 containers = [
                     {"name": c.name, "ready": c.ready, "restart_count": c.restart_count}
                     for c in (status.container_statuses or [])
@@ -247,13 +274,20 @@ class KubernetesClient:
         pod_name: str,
         container: str = "",
         tail_lines: int = _DEFAULT_TAIL_LINES,
+        previous: bool = False,
     ) -> dict[str, Any]:
-        """Fetch recent log lines from a pod container."""
+        """Fetch recent log lines from a pod container.
+
+        With *previous*, read the container's last terminated instance instead:
+        after a crash and restart, that is where the failure was logged.
+        """
         try:
             core_v1, _, _ = self._get_clients()
             kwargs: dict[str, Any] = {"tail_lines": tail_lines}
             if container:
                 kwargs["container"] = container
+            if previous:
+                kwargs["previous"] = True
             # kubernetes-client's generated deserializer declares this endpoint's
             # response type as ``str``, but a plain-text log body is never valid
             # JSON, so its fallback path calls ``str()`` directly on the raw response
@@ -261,8 +295,11 @@ class KubernetesClient:
             # "b'...'" rather than the actual log content (confirmed against
             # kubernetes-client 36.0.3). ``_preload_content=False`` returns the raw
             # urllib3 response so we can decode it correctly ourselves.
-            raw = core_v1.read_namespaced_pod_log(
-                name=pod_name, namespace=namespace, _preload_content=False, **kwargs
+            raw = cast(
+                HTTPResponse,
+                core_v1.read_namespaced_pod_log(
+                    name=pod_name, namespace=namespace, _preload_content=False, **kwargs
+                ),
             )
             logs = raw.data.decode("utf-8", errors="replace")
             lines = logs.splitlines() if logs else []
@@ -271,10 +308,23 @@ class KubernetesClient:
                 "pod_name": pod_name,
                 "namespace": namespace,
                 "container": container or None,
+                "previous": previous,
                 "lines": lines,
                 "total": len(lines),
             }
         except ApiException as exc:
+            if exc.status == HTTPStatus.BAD_REQUEST:
+                # 400 covers several fixable inputs (no previous instance, a missing or
+                # unknown container name); the API's own message says which.
+                detail = _api_error_message(exc)
+                if previous and _NO_PREVIOUS_CONTAINER in detail:
+                    detail = (
+                        f"No previous container logs for pod {pod_name}: it has not "
+                        "restarted, or its last instance was already removed. "
+                        "Retry with previous=false."
+                    )
+                if detail:
+                    return {"success": False, "error": f"Kubernetes API error 400: {detail}"}
             capture_service_error(
                 exc, logger=logger, integration="kubernetes", method="get_pod_logs"
             )
@@ -299,9 +349,11 @@ class KubernetesClient:
             dep_list = apps_v1.list_namespaced_deployment(namespace=namespace, limit=limit)
             deployments = []
             for dep in dep_list.items or []:
-                meta = dep.metadata
+                meta = _require_metadata(dep.metadata)
                 spec = dep.spec
                 status = dep.status
+                if status is None:
+                    raise ValueError("Deployment response is missing status")
                 deployments.append(
                     {
                         "name": meta.name,
@@ -338,16 +390,21 @@ class KubernetesClient:
         field_selector: str = "",
         limit: int = _DEFAULT_LIMIT,
     ) -> dict[str, Any]:
-        """List Kubernetes events for a namespace, useful for crash loops and OOM kills."""
+        """List a namespace's events, most recently seen first, up to *limit*."""
         try:
             core_v1, _, _ = self._get_clients()
-            kwargs: dict[str, Any] = {"limit": limit}
+            kwargs: dict[str, Any] = {"limit": max(limit, _EVENT_READ_CAP)}
             if field_selector:
                 kwargs["field_selector"] = field_selector
             event_list = core_v1.list_namespaced_event(namespace=namespace, **kwargs)
+            ordered = newest_first(list(event_list.items or []))
+            # More events than one read covers: the order is only within what was read.
+            partial = bool(getattr(event_list.metadata, "_continue", None))
             events = []
-            for ev in event_list.items or []:
+            for ev in ordered[: max(limit, 0)]:
                 meta = ev.metadata
+                first_seen = event_first_seen(ev)
+                last_seen = event_last_seen(ev)
                 events.append(
                     {
                         "name": meta.name,
@@ -363,15 +420,17 @@ class KubernetesClient:
                         }
                         if ev.involved_object
                         else {},
-                        "first_timestamp": (
-                            ev.first_timestamp.isoformat() if ev.first_timestamp else None
-                        ),
-                        "last_timestamp": (
-                            ev.last_timestamp.isoformat() if ev.last_timestamp else None
-                        ),
+                        "first_timestamp": first_seen.isoformat() if first_seen else None,
+                        "last_timestamp": last_seen.isoformat() if last_seen else None,
                     }
                 )
-            return {"success": True, "events": events, "total": len(events)}
+            return {
+                "success": True,
+                "events": events,
+                "total": len(events),
+                "truncated": len(ordered) > len(events),
+                "partial": partial,
+            }
         except ApiException as exc:
             capture_service_error(exc, logger=logger, integration="kubernetes", method="get_events")
             return {
@@ -387,7 +446,7 @@ class KubernetesClient:
         try:
             core_v1, _, _ = self._get_clients()
             pod = core_v1.read_namespaced_pod(name=pod_name, namespace=namespace)
-            meta = pod.metadata
+            meta = _require_metadata(pod.metadata)
             spec = pod.spec
             status = pod.status
 
@@ -510,7 +569,7 @@ class KubernetesClient:
             node_list = core_v1.list_node(limit=limit)
             nodes = []
             for node in node_list.items or []:
-                meta = node.metadata
+                meta = _require_metadata(node.metadata)
                 status = node.status
                 spec = node.spec
                 nodes.append(
@@ -564,7 +623,7 @@ class KubernetesClient:
             svc_list = core_v1.list_namespaced_service(namespace=namespace, **kwargs)
             services = []
             for svc in svc_list.items or []:
-                meta = svc.metadata
+                meta = _require_metadata(svc.metadata)
                 spec = svc.spec
                 services.append(
                     {
@@ -615,7 +674,7 @@ class KubernetesClient:
             sts_list = apps_v1.list_namespaced_stateful_set(namespace=namespace, limit=limit)
             statefulsets = []
             for sts in sts_list.items or []:
-                meta = sts.metadata
+                meta = _require_metadata(sts.metadata)
                 spec = sts.spec
                 status = sts.status
                 statefulsets.append(
@@ -655,7 +714,7 @@ class KubernetesClient:
             ds_list = apps_v1.list_namespaced_daemon_set(namespace=namespace, limit=limit)
             daemonsets = []
             for ds in ds_list.items or []:
-                meta = ds.metadata
+                meta = _require_metadata(ds.metadata)
                 status = ds.status
                 daemonsets.append(
                     {
@@ -695,7 +754,7 @@ class KubernetesClient:
             ing_list = networking_v1.list_namespaced_ingress(namespace=namespace, limit=limit)
             ingresses = []
             for ing in ing_list.items or []:
-                meta = ing.metadata
+                meta = _require_metadata(ing.metadata)
                 spec = ing.spec
                 status = ing.status
                 rules = []
@@ -767,7 +826,7 @@ class KubernetesClient:
             cm_list = core_v1.list_namespaced_config_map(namespace=namespace, limit=limit)
             configmaps = []
             for cm in cm_list.items or []:
-                meta = cm.metadata
+                meta = _require_metadata(cm.metadata)
                 configmaps.append(
                     {
                         "name": meta.name,

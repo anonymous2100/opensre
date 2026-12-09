@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -302,6 +304,114 @@ def test_get_pod_logs_handles_multiline_text() -> None:
     assert result["lines"] == ["line one", "line two"]
 
 
+def test_get_pod_logs_previous_reads_the_crashed_container() -> None:
+    """After a restart the failure is only in the previous container's logs."""
+    from integrations.kubernetes.client import KubernetesClient
+
+    client = KubernetesClient(
+        KubernetesIntegrationConfig.model_validate({"kubeconfig": _MINIMAL_KUBECONFIG})
+    )
+    raw_response = MagicMock()
+    raw_response.data = b"panic: missing DATABASE_URL"
+    mock_core = MagicMock()
+    mock_core.read_namespaced_pod_log.return_value = raw_response
+
+    with patch.object(client, "_get_clients", return_value=(mock_core, MagicMock(), MagicMock())):
+        result = client.get_pod_logs(namespace="demo", pod_name="api-1", previous=True)
+
+    assert result["lines"] == ["panic: missing DATABASE_URL"]
+    assert result["previous"] is True
+    assert mock_core.read_namespaced_pod_log.call_args.kwargs["previous"] is True
+
+
+@pytest.mark.parametrize(
+    ("api_message", "expected", "unexpected"),
+    [
+        (
+            'previous terminated container "app" in pod "api-1" not found',
+            "has not restarted",
+            "choose one of",
+        ),
+        # Same 400 status, different cause: the fix is naming a container, not
+        # giving up on previous logs.
+        (
+            "a container name must be specified for pod api-1, choose one of: [app sidecar]",
+            "choose one of: [app sidecar]",
+            "has not restarted",
+        ),
+    ],
+)
+def test_get_pod_logs_400_reports_the_apis_reason(
+    api_message: str, expected: str, unexpected: str
+) -> None:
+    import json
+
+    from kubernetes.client.exceptions import ApiException
+
+    from integrations.kubernetes.client import KubernetesClient
+
+    client = KubernetesClient(
+        KubernetesIntegrationConfig.model_validate({"kubeconfig": _MINIMAL_KUBECONFIG})
+    )
+    exc = ApiException(status=HTTPStatus.BAD_REQUEST, reason="Bad Request")
+    exc.body = json.dumps({"kind": "Status", "message": api_message})
+    mock_core = MagicMock()
+    mock_core.read_namespaced_pod_log.side_effect = exc
+
+    with patch.object(client, "_get_clients", return_value=(mock_core, MagicMock(), MagicMock())):
+        result = client.get_pod_logs(namespace="demo", pod_name="api-1", previous=True)
+
+    assert result["success"] is False
+    assert expected in result["error"]
+    assert unexpected not in result["error"]
+
+
+def _event(name: str, **times: datetime | None) -> MagicMock:
+    ev = MagicMock()
+    ev.metadata.name = name
+    ev.metadata.namespace = "demo"
+    ev.metadata.creation_timestamp = None
+    ev.reason = "BackOff"
+    ev.message = name
+    ev.type = "Warning"
+    ev.count = 1
+    ev.series = None
+    ev.first_timestamp = times.get("first_timestamp")
+    ev.last_timestamp = times.get("last_timestamp")
+    ev.event_time = times.get("event_time")
+    return ev
+
+
+def test_get_events_keeps_the_newest_events_when_truncating() -> None:
+    """The API returns events in storage order; the newest must survive the limit,
+    including new-style events that only set eventTime."""
+    from integrations.kubernetes.client import KubernetesClient
+
+    client = KubernetesClient(
+        KubernetesIntegrationConfig.model_validate({"kubeconfig": _MINIMAL_KUBECONFIG})
+    )
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    event_list = MagicMock()
+    event_list.metadata._continue = None
+    event_list.items = [
+        _event("oldest", last_timestamp=base),
+        _event("newest-event-time-only", event_time=base + timedelta(minutes=10)),
+        _event("middle", last_timestamp=base + timedelta(minutes=5)),
+    ]
+    mock_core = MagicMock()
+    mock_core.list_namespaced_event.return_value = event_list
+
+    with patch.object(client, "_get_clients", return_value=(mock_core, MagicMock(), MagicMock())):
+        result = client.get_events(namespace="demo", limit=2)
+
+    assert [e["name"] for e in result["events"]] == ["newest-event-time-only", "middle"]
+    assert result["events"][0]["last_timestamp"] == (base + timedelta(minutes=10)).isoformat()
+    assert result["truncated"] is True
+    assert result["partial"] is False
+    # The server-side page is wider than the caller's limit, so sorting sees more than it returns.
+    assert mock_core.list_namespaced_event.call_args.kwargs["limit"] > 2
+
+
 def test_describe_pod_includes_container_command_and_args() -> None:
     """describe_pod previously omitted a container's command/args entirely,
     which is often the actual root cause for a crash-looping bare pod (e.g. a
@@ -353,3 +463,64 @@ def test_describe_pod_includes_container_command_and_args() -> None:
     described = result["spec"]["containers"][0]
     assert described["command"] == ["sh", "-c", "exit 1"]
     assert described["args"] == []
+
+
+def test_kubernetes_config_allowed_namespaces_defaults_empty() -> None:
+    cfg = KubernetesIntegrationConfig.model_validate({"kubeconfig": _MINIMAL_KUBECONFIG})
+    assert cfg.allowed_namespaces == ()
+
+
+def test_kubernetes_config_parses_comma_separated_allowed_namespaces() -> None:
+    cfg = KubernetesIntegrationConfig.model_validate(
+        {"kubeconfig": _MINIMAL_KUBECONFIG, "allowed_namespaces": " prod, staging,,prod , "}
+    )
+    assert cfg.allowed_namespaces == ("prod", "staging")
+
+
+def test_kubernetes_config_rejects_non_list_allowed_namespaces() -> None:
+    with pytest.raises(ValueError, match="allowed_namespaces"):
+        KubernetesIntegrationConfig.model_validate(
+            {"kubeconfig": _MINIMAL_KUBECONFIG, "allowed_namespaces": 5}
+        )
+
+
+def test_classify_preserves_allowed_namespaces() -> None:
+    cfg, service = classify(
+        {"kubeconfig": _MINIMAL_KUBECONFIG, "allowed_namespaces": ["prod", "staging"]},
+        "rec-1",
+    )
+    assert service == "kubernetes"
+    assert cfg is not None
+    assert cfg.allowed_namespaces == ("prod", "staging")
+
+
+def test_env_loader_reads_allowed_namespaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KUBECONFIG_CONTENT", _MINIMAL_KUBECONFIG)
+    monkeypatch.setenv("KUBECONFIG_NAMESPACE", "prod")
+    monkeypatch.setenv("KUBECONFIG_NAMESPACES", "prod,staging")
+    monkeypatch.delenv("KUBECONFIG", raising=False)
+
+    from integrations._catalog_impl import load_env_integrations
+
+    records = [r for r in load_env_integrations() if r.get("service") == "kubernetes"]
+    assert len(records) == 1
+    creds = records[0].get("credentials", {})
+    assert tuple(creds.get("allowed_namespaces")) == ("prod", "staging")
+
+    cfg, _service = classify(creds, "env")
+    assert cfg is not None
+    assert cfg.allowed_namespaces == ("prod", "staging")
+
+
+def test_env_loader_leaves_allowed_namespaces_empty_when_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KUBECONFIG_CONTENT", _MINIMAL_KUBECONFIG)
+    monkeypatch.delenv("KUBECONFIG_NAMESPACES", raising=False)
+    monkeypatch.delenv("KUBECONFIG", raising=False)
+
+    from integrations._catalog_impl import load_env_integrations
+
+    records = [r for r in load_env_integrations() if r.get("service") == "kubernetes"]
+    assert len(records) == 1
+    assert tuple(records[0].get("credentials", {}).get("allowed_namespaces", ())) == ()

@@ -48,6 +48,7 @@ class EffectiveIntegrations(StrictConfigModel):
     google_docs: EffectiveIntegrationEntry | None = None
     gitlab: EffectiveIntegrationEntry | None = None
     vercel: EffectiveIntegrationEntry | None = None
+    neon: EffectiveIntegrationEntry | None = None
     railway: EffectiveIntegrationEntry | None = None
     jira: EffectiveIntegrationEntry | None = None
     servicenow: EffectiveIntegrationEntry | None = None
@@ -70,7 +71,7 @@ class EffectiveIntegrations(StrictConfigModel):
     twilio: EffectiveIntegrationEntry | None = None
     posthog_mcp: EffectiveIntegrationEntry | None = None
     sentry_mcp: EffectiveIntegrationEntry | None = None
-    gitee_mcp: EffectiveIntegrationEntry | None = None
+    mcp: EffectiveIntegrationEntry | None = None
     mysql: EffectiveIntegrationEntry | None = None
     snowflake: EffectiveIntegrationEntry | None = None
     azure: EffectiveIntegrationEntry | None = None

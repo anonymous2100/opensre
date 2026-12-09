@@ -303,13 +303,9 @@ def _snowflake_case() -> ToolFailureCase:
 
 def _cloudwatch_logs_case() -> ToolFailureCase:
     def patch(mp: pytest.MonkeyPatch) -> None:
-        from integrations.cloudwatch.tools import cloudwatch_logs_tool as mod
+        from integrations.cloudwatch.tools.cloudwatch_logs_tool import tool as mod
 
-        mp.setattr(
-            mod,
-            "boto3",
-            SimpleNamespace(client=MagicMock(side_effect=RuntimeError("aws"))),
-        )
+        mp.setattr(mod, "make_boto3_client", MagicMock(side_effect=RuntimeError("aws")))
 
     def invoke() -> dict[str, Any]:
         from integrations.cloudwatch.tools.cloudwatch_logs_tool import get_cloudwatch_logs
@@ -317,6 +313,25 @@ def _cloudwatch_logs_case() -> ToolFailureCase:
         return get_cloudwatch_logs(log_group="/aws/lambda/test")
 
     return ToolFailureCase("cloudwatch_logs", patch, invoke, "get_cloudwatch_logs", "cloudwatch")
+
+
+def _gitlab_job_log_case() -> ToolFailureCase:
+    def patch(mp: pytest.MonkeyPatch) -> None:
+        from integrations.gitlab.tools.gitlab_job_log_tool import tool as mod
+
+        mp.setattr(mod, "get_gitlab_job_trace", MagicMock(side_effect=RuntimeError("gitlab")))
+
+    def invoke() -> dict[str, Any]:
+        from integrations.gitlab.tools.gitlab_job_log_tool.tool import get_gitlab_job_log
+
+        return get_gitlab_job_log(
+            project_id="group/project",
+            job_id=42,
+            gitlab_url="https://gitlab.example.com",
+            gitlab_token="glpat-test",
+        )
+
+    return ToolFailureCase("gitlab_job_log", patch, invoke, "get_gitlab_job_log", "gitlab")
 
 
 def _cloudwatch_batch_case() -> ToolFailureCase:
@@ -938,6 +953,7 @@ _TOOL_FAILURE_CASES: list[ToolFailureCase] = [
     _snowflake_case(),
     _cloudwatch_logs_case(),
     _cloudwatch_batch_case(),
+    _gitlab_job_log_case(),
     _google_docs_case(),
     _github_repository_case(),
     _github_star_history_case(),
@@ -1174,6 +1190,8 @@ _MIGRATED_TOOL_NAMES: frozenset[str] = frozenset(
         "list_sentry_tools",
         "call_sentry_tool",
         "load_runbook_guidance",
+        # GitLab job log — server, transport, and unexpected failures in gitlab_job_log_tool/tool.py.
+        "get_gitlab_job_log",
     }
 )
 
@@ -1198,6 +1216,16 @@ _TOOLS_WITHOUT_DELIBERATE_CATCH: frozenset[str] = frozenset(
         # unknown key); a parser failure it did not anticipate reaches the
         # global wrapper.
         "read_structured_file",
+        # apply_patch catches only what makes a patch unusable (its format, a
+        # hunk that does not fit, a path it may not write); anything else
+        # reaches the global wrapper.
+        "apply_patch",
+        # read_file / search_files / list_files catch only FileAccessError (a
+        # refused or unreadable path) and a bad pattern; anything unexpected
+        # reaches the global wrapper.
+        "list_files",
+        "read_file",
+        "search_files",
         # list_scheduled_loops reads the local task store and lets any store
         # error reach the global wrapper.
         "list_scheduled_loops",
@@ -1300,6 +1328,8 @@ _TOOLS_WITHOUT_DELIBERATE_CATCH: frozenset[str] = frozenset(
         "get_mysql_server_status",
         "get_mysql_slow_queries",
         "get_mysql_table_stats",
+        "get_neon_project_status",
+        "get_neon_storage_buckets",
         "get_pods_on_node",
         "get_postgresql_current_queries",
         "get_postgresql_lock_status",
@@ -1359,6 +1389,7 @@ _TOOLS_WITHOUT_DELIBERATE_CATCH: frozenset[str] = frozenset(
         "list_jenkins_builds",
         "list_jenkins_jobs",
         "list_jenkins_running_builds",
+        "list_neon_storage_objects",
         "list_s3_objects",
         "list_sentry_issue_events",
         "list_sentry_uptime_alerts",

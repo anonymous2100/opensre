@@ -291,6 +291,9 @@ if TYPE_CHECKING:
     from config.constants.capabilities import (
         SCHEDULER_HOST_IN_PROCESS as SCHEDULER_HOST_IN_PROCESS,
     )
+    from config.constants.capabilities import (
+        SHELL_COMMANDS_CAPABILITY as SHELL_COMMANDS_CAPABILITY,
+    )
     from config.constants.chatgpt import (
         CHATGPT_AUTHORIZE_URL as CHATGPT_AUTHORIZE_URL,
     )
@@ -359,6 +362,27 @@ if TYPE_CHECKING:
     )
     from config.constants.coding_agent import (
         CODING_AGENT_SANDBOX_HOST as CODING_AGENT_SANDBOX_HOST,
+    )
+    from config.constants.coding_agent import (
+        PI_AGENT_DIR_ENV as PI_AGENT_DIR_ENV,
+    )
+    from config.constants.coding_agent import (
+        PI_CODING_AGENT_DIR_ENV as PI_CODING_AGENT_DIR_ENV,
+    )
+    from config.constants.coding_agent import (
+        PI_CONFIG_DIR_ENV as PI_CONFIG_DIR_ENV,
+    )
+    from config.constants.control_plane_env import (
+        CONTROL_PLANE_SECRET_ENV_NAMES as CONTROL_PLANE_SECRET_ENV_NAMES,
+    )
+    from config.constants.control_plane_env import (
+        GATEWAY_LISTENER_TOKEN_ENV as GATEWAY_LISTENER_TOKEN_ENV,
+    )
+    from config.constants.control_plane_env import (
+        LEGACY_LISTENER_TOKEN_ENV as LEGACY_LISTENER_TOKEN_ENV,
+    )
+    from config.constants.control_plane_env import (
+        without_control_plane_secrets as without_control_plane_secrets,
     )
     from config.constants.conversation_history import (
         OPENSRE_HISTORY_TOKEN_BUDGET_ENV as OPENSRE_HISTORY_TOKEN_BUDGET_ENV,
@@ -854,6 +878,9 @@ if TYPE_CHECKING:
         KUBECONFIG_NAMESPACE_ENV as KUBECONFIG_NAMESPACE_ENV,
     )
     from config.constants.kubernetes import (
+        KUBECONFIG_NAMESPACES_ENV as KUBECONFIG_NAMESPACES_ENV,
+    )
+    from config.constants.kubernetes import (
         KUBECONFIG_PATH_ENV as KUBECONFIG_PATH_ENV,
     )
     from config.constants.llm import (
@@ -927,13 +954,61 @@ if TYPE_CHECKING:
         MARIADB_USERNAME_ENV as MARIADB_USERNAME_ENV,
     )
     from config.constants.mcp import (
+        MCP_AWS_PROFILE_ENV as MCP_AWS_PROFILE_ENV,
+    )
+    from config.constants.mcp import (
+        MCP_DATADOG_API_KEY_HEADER as MCP_DATADOG_API_KEY_HEADER,
+    )
+    from config.constants.mcp import (
+        MCP_DATADOG_APP_KEY_HEADER as MCP_DATADOG_APP_KEY_HEADER,
+    )
+    from config.constants.mcp import (
+        MCP_ECS_ALLOW_SENSITIVE_DATA_ENV as MCP_ECS_ALLOW_SENSITIVE_DATA_ENV,
+    )
+    from config.constants.mcp import (
+        MCP_ECS_ALLOW_WRITE_ENV as MCP_ECS_ALLOW_WRITE_ENV,
+    )
+    from config.constants.mcp import (
+        MCP_GRAFANA_TOKEN_ENV as MCP_GRAFANA_TOKEN_ENV,
+    )
+    from config.constants.mcp import (
+        MCP_GRAFANA_URL_ENV as MCP_GRAFANA_URL_ENV,
+    )
+    from config.constants.mcp import (
         MCP_NO_COLOR_ENV as MCP_NO_COLOR_ENV,
+    )
+    from config.constants.mcp import (
+        MCP_PAGERDUTY_HOST_ENV as MCP_PAGERDUTY_HOST_ENV,
+    )
+    from config.constants.mcp import (
+        MCP_PAGERDUTY_TOKEN_ENV as MCP_PAGERDUTY_TOKEN_ENV,
+    )
+    from config.constants.mcp import (
+        MCP_SERVER_TOOL_PREFIX as MCP_SERVER_TOOL_PREFIX,
+    )
+    from config.constants.mcp import (
+        MCP_SERVERS_INSTANCES_ENV as MCP_SERVERS_INSTANCES_ENV,
+    )
+    from config.constants.mcp import (
+        MCP_SERVERS_SERVICE as MCP_SERVERS_SERVICE,
     )
     from config.constants.mcp import (
         MCP_TERMINAL_DUMB_VALUE as MCP_TERMINAL_DUMB_VALUE,
     )
     from config.constants.mcp import (
         MCP_TERMINAL_ENV as MCP_TERMINAL_ENV,
+    )
+    from config.constants.mcp import (
+        OPENSRE_MCP_CI_DAYS_DEFAULT as OPENSRE_MCP_CI_DAYS_DEFAULT,
+    )
+    from config.constants.mcp import (
+        OPENSRE_MCP_CI_DAYS_MAX as OPENSRE_MCP_CI_DAYS_MAX,
+    )
+    from config.constants.mcp import (
+        OPENSRE_MCP_CI_FIX_TOOL as OPENSRE_MCP_CI_FIX_TOOL,
+    )
+    from config.constants.mcp import (
+        OPENSRE_MCP_SERVER_NAME as OPENSRE_MCP_SERVER_NAME,
     )
     from config.constants.memory import (
         MEMORY_TOOL_NAMES as MEMORY_TOOL_NAMES,
@@ -991,6 +1066,18 @@ if TYPE_CHECKING:
     )
     from config.constants.mysql import (
         MYSQL_USERNAME_ENV as MYSQL_USERNAME_ENV,
+    )
+    from config.constants.neon import (
+        NEON_API_BASE_URL as NEON_API_BASE_URL,
+    )
+    from config.constants.neon import (
+        NEON_API_KEY_ENV as NEON_API_KEY_ENV,
+    )
+    from config.constants.neon import (
+        NEON_BRANCH_ID_ENV as NEON_BRANCH_ID_ENV,
+    )
+    from config.constants.neon import (
+        NEON_PROJECT_ID_ENV as NEON_PROJECT_ID_ENV,
     )
     from config.constants.new_relic import (
         NEW_RELIC_ACCOUNT_ID_ENV as NEW_RELIC_ACCOUNT_ID_ENV,
@@ -1252,6 +1339,9 @@ if TYPE_CHECKING:
         REDIS_USERNAME_ENV as REDIS_USERNAME_ENV,
     )
     from config.constants.repl_autonomy import (
+        ASK_BELOW_HIGH_SIDE_EFFECT_LEVELS as ASK_BELOW_HIGH_SIDE_EFFECT_LEVELS,
+    )
+    from config.constants.repl_autonomy import (
         AUTO_LEVEL_ASK_TOOL_TYPES as AUTO_LEVEL_ASK_TOOL_TYPES,
     )
     from config.constants.repl_autonomy import (
@@ -1265,6 +1355,9 @@ if TYPE_CHECKING:
     )
     from config.constants.repl_autonomy import (
         DEFAULT_AUTO_LEVEL as DEFAULT_AUTO_LEVEL,
+    )
+    from config.constants.repl_autonomy import (
+        FILE_EDIT_TOOL_TYPE as FILE_EDIT_TOOL_TYPE,
     )
     from config.constants.repl_autonomy import (
         AutoLevel as AutoLevel,
@@ -1543,6 +1636,15 @@ if TYPE_CHECKING:
         TELEMETRY_EVIDENCE_MAX_CHARS as TELEMETRY_EVIDENCE_MAX_CHARS,
     )
     from config.constants.telemetry import (
+        TELEMETRY_INVESTIGATION_MAX_ITEMS as TELEMETRY_INVESTIGATION_MAX_ITEMS,
+    )
+    from config.constants.telemetry import (
+        TELEMETRY_INVESTIGATION_MAX_LOOKBACK_SECONDS as TELEMETRY_INVESTIGATION_MAX_LOOKBACK_SECONDS,
+    )
+    from config.constants.telemetry import (
+        TELEMETRY_INVESTIGATION_MAX_WINDOW_SECONDS as TELEMETRY_INVESTIGATION_MAX_WINDOW_SECONDS,
+    )
+    from config.constants.telemetry import (
         TELEMETRY_MODEL_TIMEOUT_SECONDS as TELEMETRY_MODEL_TIMEOUT_SECONDS,
     )
     from config.constants.telemetry import (
@@ -1612,13 +1714,22 @@ if TYPE_CHECKING:
         FORCE_COLOR_ENV as FORCE_COLOR_ENV,
     )
     from config.constants.terminal_host import (
+        GHOSTTY_PROGRAM as GHOSTTY_PROGRAM,
+    )
+    from config.constants.terminal_host import (
         GRAPHICAL_DISPLAY_ENVS as GRAPHICAL_DISPLAY_ENVS,
+    )
+    from config.constants.terminal_host import (
+        ITERM_PROGRAM as ITERM_PROGRAM,
     )
     from config.constants.terminal_host import (
         SSH_SESSION_ENVS as SSH_SESSION_ENVS,
     )
     from config.constants.terminal_host import (
         TERM_PROGRAM_ENV as TERM_PROGRAM_ENV,
+    )
+    from config.constants.terminal_host import (
+        TERM_PROGRAM_VERSION_ENV as TERM_PROGRAM_VERSION_ENV,
     )
     from config.constants.terminal_host import (
         TERMINAL_COLUMNS_ENV as TERMINAL_COLUMNS_ENV,
@@ -1631,6 +1742,9 @@ if TYPE_CHECKING:
     )
     from config.constants.terminal_host import (
         WINDOWS_COMMAND_SHELL_ENV as WINDOWS_COMMAND_SHELL_ENV,
+    )
+    from config.constants.terminal_host import (
+        WINDOWS_TERMINAL_SESSION_ENV as WINDOWS_TERMINAL_SESSION_ENV,
     )
     from config.constants.terminal_host import (
         WSL_DISTRO_ENV as WSL_DISTRO_ENV,

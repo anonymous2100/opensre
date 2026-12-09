@@ -128,6 +128,7 @@ from config.constants.kubernetes import (
     KUBECONFIG_CONTENT_ENV,
     KUBECONFIG_CONTEXT_ENV,
     KUBECONFIG_NAMESPACE_ENV,
+    KUBECONFIG_NAMESPACES_ENV,
     KUBECONFIG_PATH_ENV,
 )
 from config.constants.mariadb import (
@@ -138,6 +139,7 @@ from config.constants.mariadb import (
     MARIADB_SSL_ENV,
     MARIADB_USERNAME_ENV,
 )
+from config.constants.mcp import MCP_SERVERS_INSTANCES_ENV, MCP_SERVERS_SERVICE
 from config.constants.mongodb import (
     MONGODB_AUTH_SOURCE_ENV,
     MONGODB_CONNECTION_STRING_ENV,
@@ -158,6 +160,7 @@ from config.constants.mysql import (
     MYSQL_SSL_MODE_ENV,
     MYSQL_USERNAME_ENV,
 )
+from config.constants.neon import NEON_API_KEY_ENV, NEON_BRANCH_ID_ENV, NEON_PROJECT_ID_ENV
 from config.constants.new_relic import (
     NEW_RELIC_ACCOUNT_ID_ENV,
     NEW_RELIC_API_KEY_ENV,
@@ -317,12 +320,15 @@ from integrations.jira import classify as _classify_jira
 from integrations.kubernetes import classify as _classify_kubernetes
 from integrations.mariadb import build_mariadb_config
 from integrations.mariadb import classify as _classify_mariadb
+from integrations.mcp_servers import classify as _classify_mcp_servers
 from integrations.mongodb import build_mongodb_config
 from integrations.mongodb import classify as _classify_mongodb
 from integrations.mongodb_atlas import build_mongodb_atlas_config
 from integrations.mongodb_atlas import classify as _classify_mongodb_atlas
 from integrations.mysql import build_mysql_config
 from integrations.mysql import classify as _classify_mysql
+from integrations.neon import build_neon_config
+from integrations.neon import classify as _classify_neon
 from integrations.new_relic import classify as _classify_new_relic
 from integrations.new_relic.config import NewRelicIntegrationConfig
 from integrations.openobserve import classify as _classify_openobserve
@@ -351,6 +357,7 @@ from integrations.registry import (
     family_key,
     service_key,
 )
+from integrations.remote_record_policy import is_remote_record, remote_credentials
 from integrations.rocketchat import classify as _classify_rocketchat
 from integrations.sentry import build_sentry_config
 from integrations.sentry import classify as _classify_sentry
@@ -456,9 +463,14 @@ def classify_integrations(integrations: list[dict[str, Any]]) -> dict[str, Any]:
 
         key = service_key(service_lower)
         record_id = str(integration.get("id", "")).strip()
+        remote = is_remote_record(integration)
 
         for instance in _record_instances(integration):
             credentials = instance.get("credentials", {}) or {}
+            if remote:
+                credentials = remote_credentials(key, credentials)
+                if credentials is None:
+                    continue
             instance_name = str(instance.get("name", "default")).strip().lower() or "default"
             instance_tags = instance.get("tags", {}) or {}
             flat_view, flat_key = _classify_service_instance(key, credentials, record_id=record_id)
@@ -508,6 +520,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "mongodb_atlas": _classify_mongodb_atlas,
     "mariadb": _classify_mariadb,
     "vercel": _classify_vercel,
+    "neon": _classify_neon,
     "pagerduty": _classify_pagerduty,
     "pipedream": _classify_pipedream,
     "incident_io": _classify_incident_io,
@@ -523,7 +536,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "posthog": _classify_posthog,
     "posthog_mcp": _classify_posthog_mcp,
     "sentry_mcp": _classify_sentry_mcp,
-    "gitee_mcp": _classify_gitee_mcp,
+    MCP_SERVERS_SERVICE: _classify_mcp_servers,
     "mysql": _classify_mysql,
     "dagster": _classify_dagster,
     "rabbitmq": _classify_rabbitmq,
@@ -659,6 +672,10 @@ def load_env_integrations() -> list[dict[str, Any]]:
         integrations.append(
             _active_env_record("railway", railway_config.model_dump(exclude={"integration_id"}))
         )
+
+    mcp_servers = _parse_instances_env(MCP_SERVERS_INSTANCES_ENV, MCP_SERVERS_SERVICE)
+    if mcp_servers is not None:
+        integrations.append(mcp_servers)
 
     grafana_multi = _parse_instances_env("GRAFANA_INSTANCES", "grafana")
     if grafana_multi is not None:
@@ -1084,6 +1101,27 @@ def load_env_integrations() -> list[dict[str, Any]]:
                 _active_env_record(
                     "vercel",
                     vercel_config.model_dump(exclude={"integration_id"}),
+                )
+            )
+
+    neon_api_key = resolve_env_credential(NEON_API_KEY_ENV)
+    neon_project_id = os.getenv(NEON_PROJECT_ID_ENV, "").strip()
+    if neon_api_key and neon_project_id:
+        try:
+            neon_config = build_neon_config(
+                {
+                    "api_key": neon_api_key,
+                    "project_id": neon_project_id,
+                    "branch_id": os.getenv(NEON_BRANCH_ID_ENV, "").strip(),
+                }
+            )
+        except Exception as exc:
+            _report_env_loader_failure(exc, integration="neon")
+        else:
+            integrations.append(
+                _active_env_record(
+                    "neon",
+                    neon_config.model_dump(include={"api_key", "project_id", "branch_id"}),
                 )
             )
 
@@ -1806,6 +1844,7 @@ def load_env_integrations() -> list[dict[str, Any]]:
                     "context": os.getenv(KUBECONFIG_CONTEXT_ENV, "").strip(),
                     "namespace": os.getenv(KUBECONFIG_NAMESPACE_ENV, "default").strip()
                     or "default",
+                    "allowed_namespaces": os.getenv(KUBECONFIG_NAMESPACES_ENV, "").strip(),
                 }
             )
             integrations.append(

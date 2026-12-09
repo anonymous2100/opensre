@@ -1,7 +1,10 @@
 """Progressive tool-catalog policy shared by the harness and ReAct loop."""
 
 INITIAL_TOOL_CATALOG_LIMIT = 20
-INITIAL_TOOL_SCHEMA_TOKEN_LIMIT = 6_000
+# Sized for the controls below plus the workspace file tools: hidden, reading
+# code meant a tool search first or Python written for the sandbox, and the
+# system prompt's `apply_patch` named a tool the first request did not offer.
+INITIAL_TOOL_SCHEMA_TOKEN_LIMIT = 7_750
 TOOL_SEARCH_MAX_RESULTS = 8
 MAX_STAGNANT_DISCOVERY_ITERATIONS = 3
 
@@ -45,6 +48,13 @@ INITIAL_TOOL_CATALOG_ORDER = (
     "update_plan",
     "cli_exec",
     "shell_run",
+    "read_file",
+    "search_files",
+    "list_files",
+    "apply_patch",
+    # Ahead of the specialist tools the schema budget cuts: hidden, every
+    # GitHub request opened with a tool search, a model call that did no work.
+    "github_cli",
     "slash_invoke",
     "llm_set_provider",
     "task_cancel",
@@ -55,7 +65,6 @@ INITIAL_TOOL_CATALOG_ORDER = (
     "analyze_local_repositories",
     "analyze_github_ci_reliability",
     "scan_github_ci_health",
-    "github_cli",
     "fix_github_pr_ci",
     "run_ci_repair_demo",
     "schedule_ci_repair_loop",

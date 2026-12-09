@@ -2,10 +2,11 @@
 
 The layer contract forbids ``core/agent_harness`` from importing ``integrations``
 or ``tools``. Their behavior reaches the harness through the role-named modules
-in this package: adapters register at process boot via
-:func:`bootstrap.adapters.install_harness_adapters` (CLI, gateway, web, and
-embedded profiles). Do not reintroduce a second registration site in a surface
-or in :mod:`gateway.core.lifecycle.controller`.
+in this package: ``integrations`` and ``tools`` each register their own adapters
+(``register_harness_adapters`` in each), and every host runs both at process
+boot through :mod:`infrastructure.process.boot` (CLI, gateway, web, scheduler,
+and embedded profiles). Do not add a registration site in a surface or in
+:mod:`gateway.core.lifecycle.controller`.
 """
 
 from __future__ import annotations
@@ -74,10 +75,13 @@ from infrastructure.harness_providers.integration_selection import (
     current_github_connection_id,
 )
 from infrastructure.harness_providers.message_context import (
+    CALLER_FACTS_HEADER,
     MessageContextPrefixStripper,
     clear_message_context_prefix_strippers,
     register_message_context_prefix_stripper,
+    split_caller_facts,
     strip_message_context_prefix,
+    with_caller_facts,
 )
 from infrastructure.harness_providers.message_context import reset as _reset_message_context
 from infrastructure.harness_providers.prompt_fragments import (
@@ -127,7 +131,9 @@ from infrastructure.harness_providers.subprocess_presenter import (
     reset as _reset_subprocess_presenter,
 )
 from infrastructure.harness_providers.tool_registry import (
+    DynamicToolSource,
     ToolSources,
+    resolve_dynamic_tools,
     resolve_skill_tools,
     resolve_surface_tool_map,
     resolve_surface_tools,
@@ -175,6 +181,7 @@ def reset_harness_providers() -> None:
 
 
 __all__ = [
+    "CALLER_FACTS_HEADER",
     "AccountIntegrationsFetcherFn",
     "AccountIntegrationsGenerationFn",
     "BuildCliClientFn",
@@ -256,9 +263,13 @@ __all__ = [
     "resolve_subprocess_presenter",
     "resolve_surface_tool_map",
     "resolve_surface_tools",
+    "DynamicToolSource",
+    "resolve_dynamic_tools",
     "resolve_skill_tools",
     "setupable_integration_services",
     "skill_prerequisite_met",
     "skill_prerequisite_verdict",
+    "split_caller_facts",
     "strip_message_context_prefix",
+    "with_caller_facts",
 ]

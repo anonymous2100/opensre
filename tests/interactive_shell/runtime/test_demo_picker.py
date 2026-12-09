@@ -42,7 +42,9 @@ from config.constants.skills import (
     DEMO_REPO_DECLINE_OPTION,
     DEMO_REPO_PERMISSION_TITLE,
     LOCAL_REPAIR_OPTION,
+    ONBOARDING_MENU_HEADER,
     ONBOARDING_MENU_TITLE,
+    ONBOARDING_OPTION_DESCRIPTIONS,
     ONBOARDING_SKILL_NAME,
     OUTCOME_MENU_OPTIONS,
     SKIP_DEMO_OPTION,
@@ -268,9 +270,10 @@ def test_boot_paints_only_the_skill_menu_then_selected_child_runs_through_real_t
         "choices": [(option, option) for option in OUTCOME_MENU_OPTIONS],
         "custom_label": None,
         "multi_select": False,
-        "header": "Ask User",
+        "header": ONBOARDING_MENU_HEADER,
         "letter_keys": True,
         "note": _NOTE,
+        "descriptions": ONBOARDING_OPTION_DESCRIPTIONS,
     }
     # The pick entered the chosen skill: its answer turn carries that skill's
     # body, not the onboarding router's, and needs no skill_view round trip.
@@ -647,6 +650,10 @@ def test_automation_group_submits_the_follow_up_leaf_not_the_group(
         (create, create),
         (DEMO_REPO_DECLINE_OPTION, DEMO_REPO_DECLINE_OPTION),
     ]
+    # One flow under one header; the outcome and automation rows each explain themselves.
+    assert {call["header"] for call in calls} == {ONBOARDING_MENU_HEADER}
+    for call, options in ((calls[0], OUTCOME_MENU_OPTIONS), (calls[1], AUTOMATION_MENU_OPTIONS)):
+        assert all(call["descriptions"].get(option) for option in options)
     permission = AskUserQuestion(
         label="Demo repository", title=DEMO_REPO_PERMISSION_TITLE, options=(create,)
     )
@@ -1201,3 +1208,54 @@ def test_the_analysis_demo_reads_while_its_menus_are_answered(
     assert scans == ["workspace-scan-prefetch"]
     assert reads == [f"{_REPOSITORY} on github-ci-analysis-prefetch"]
     assert llm.invocations == 6
+
+
+def test_startup_demo_opens_once_per_machine_then_points_at_slash_demo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _offerable(monkeypatch)
+    monkeypatch.setattr(demo_picker, "onboarding_demo_seen", lambda: False)
+
+    assert demo_picker.should_offer_demo() is True
+    assert demo_picker.returning_demo_hint() is None
+
+    monkeypatch.setattr(demo_picker, "onboarding_demo_seen", lambda: True)
+
+    assert demo_picker.should_offer_demo() is False
+    assert demo_picker.returning_demo_hint() == demo_picker.RETURNING_DEMO_HINT
+    assert demo_picker.offer_demo(Session(), force=True)
+
+
+def test_returning_hint_is_silent_where_the_menu_would_not_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _offerable(monkeypatch)
+    monkeypatch.setattr(demo_picker, "onboarding_demo_seen", lambda: True)
+    monkeypatch.setattr(demo_picker, "is_onboarding_enabled", lambda: False)
+
+    assert demo_picker.returning_demo_hint() is None
+
+
+def test_only_the_master_menu_outcome_marks_the_demo_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marked: list[bool] = []
+    monkeypatch.setattr(demo_picker, "mark_onboarding_demo_seen", lambda: marked.append(True))
+
+    demo_picker.remember_demo_outcome(ANALYZING_GITHUB_CI_PERFORMANCE_SKILL_NAME)
+    demo_picker.remember_demo_outcome(None)
+    assert marked == []
+
+    demo_picker.remember_demo_outcome(ONBOARDING_SKILL_NAME)
+    assert marked == [True]
+
+
+def test_a_store_that_cannot_be_written_never_blocks_the_menu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _fail() -> None:
+        raise OSError("read-only home")
+
+    monkeypatch.setattr(demo_picker, "mark_onboarding_demo_seen", _fail)
+
+    demo_picker.remember_demo_outcome(ONBOARDING_SKILL_NAME)

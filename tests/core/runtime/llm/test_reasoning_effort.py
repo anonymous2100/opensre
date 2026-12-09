@@ -10,6 +10,7 @@ import pytest
 from config.llm_reasoning_effort import (
     ReasoningEffort,
     ReasoningEffortChoice,
+    applied_reasoning_effort,
     apply_reasoning_effort,
     describe_reasoning_effort_default,
     display_reasoning_effort,
@@ -17,6 +18,7 @@ from config.llm_reasoning_effort import (
     infer_reasoning_effort_default,
     model_default_reasoning_effort,
     parse_reasoning_effort,
+    provider_supports_reasoning_effort,
     resolve_reasoning_effort,
     runtime_reasoning_effort,
 )
@@ -110,9 +112,13 @@ def test_infer_reasoning_effort_default_for_openai_gpt_5_2() -> None:
     assert infer_reasoning_effort_default("openai", "gpt-5.2") == "none"
 
 
-def test_gpt_6_1_defaults_to_extra_high_until_overridden(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_hosted_gpt_6_sol_defaults_to_extra_high_until_overridden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert model_default_reasoning_effort("gpt-6.1-sol") == "xhigh"
     assert model_default_reasoning_effort("openai/gpt-6.1-sol") == "xhigh"
+    assert model_default_reasoning_effort("gpt-6.2-sol") == "xhigh"
+    assert model_default_reasoning_effort("gpt-6.2-astra") is None
     assert model_default_reasoning_effort("gpt-5.6-sol") is None
     assert resolve_reasoning_effort("gpt-6.1-sol") == "xhigh"
     assert resolve_reasoning_effort("gpt-5.4-mini") is None
@@ -131,3 +137,15 @@ def test_describe_reasoning_effort_default_for_unsupported_provider() -> None:
         describe_reasoning_effort_default("anthropic", "claude-opus-4-7")
         == "anthropic does not use reasoning-effort overrides"
     )
+
+
+def test_pi_provider_supports_reasoning_effort() -> None:
+    assert provider_supports_reasoning_effort("pi") is True
+    assert applied_reasoning_effort("pi", "anthropic/claude-sonnet-4-5", "high") == "high"
+    assert applied_reasoning_effort("pi", "anthropic/claude-sonnet-4-5", "max") == "xhigh"
+
+
+def test_claude_code_provider_supports_reasoning_effort() -> None:
+    assert provider_supports_reasoning_effort("claude-code") is True
+    assert applied_reasoning_effort("claude-code", "claude-opus-4-7", "high") == "high"
+    assert applied_reasoning_effort("claude-code", "claude-opus-4-7", "max") == "xhigh"

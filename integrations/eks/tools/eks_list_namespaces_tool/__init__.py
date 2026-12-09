@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from core.tool import report_run_error
+from core.tool import SideEffectLevel, report_run_error
 from core.tool_framework import tool
 from core.tool_framework.utils import tool_unavailable
 from integrations.eks.availability import eks_available
@@ -26,6 +26,7 @@ def _list_ns_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
 
 @tool(
     name="list_eks_namespaces",
+    side_effect_level=SideEffectLevel.READ_ONLY,
     source="eks",
     description="List all namespaces in the EKS cluster with their status.",
     use_cases=[
@@ -67,14 +68,15 @@ def list_eks_namespaces(
             credentials=credentials,
         )
         ns_list = core_v1.list_namespace()
-        namespaces = [
-            {
-                "name": ns.metadata.name,
-                "status": ns.status.phase,
-                "labels": ns.metadata.labels or {},
-            }
-            for ns in ns_list.items
-        ]
+        namespaces = []
+        for ns in ns_list.items:
+            meta = ns.metadata
+            status = ns.status
+            if meta is None or status is None:
+                raise ValueError("Namespace response is missing metadata or status")
+            namespaces.append(
+                {"name": meta.name, "status": status.phase, "labels": meta.labels or {}}
+            )
         return {
             "source": "eks",
             "available": True,
